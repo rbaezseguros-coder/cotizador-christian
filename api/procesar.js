@@ -192,6 +192,7 @@ Devuelve SOLO un JSON válido sin markdown ni backticks:
       "franquicia_valor": null,
       "franquicia_monto": null,
       "ajuste_automatico": false,
+      "ajuste_automatico_texto": null,
       "grua_km": "300km",
       "precio_cuatrimestral": "$60.680",
       "precio_semestral": null,
@@ -249,7 +250,8 @@ Cuando tipo_vehiculo = "moto", los planes válidos son los de planesMoto en la B
 
 ── AJUSTE AUTOMÁTICO ──
 - El Norte: buscar "Ajuste automático: XX%" → ajuste_automatico = true
-- FedPat: buscar "AJUSTE AUTOMATICO SUMA ASEG." → ajuste_automatico = true solo si indica un ajuste real; si dice "NO APLICA" → ajuste_automatico = false
+- FedPat: la fila "AJUSTE AUTOMATICO SUMA ASEG." está en la tabla AUTOMOTOR (código a la izquierda, descripción a la derecha). Copiar la descripción EXACTA de esa fila en ajuste_automatico_texto (ej: "NO APLICA"). NO confundir con la fila "RC AMPLIADA", que puede decir "100 % de ajuste" y no tiene relación. Si la descripción dice "NO APLICA" → ajuste_automatico = false; solo es true si la descripción indica un ajuste real
+- El Norte y Sancor: ajuste_automatico_texto = null
 - Sancor: la línea "Contempla Ajuste Automático Sumas Aseguradas" aparece como nota general del documento — NO la uses para ajuste_automatico. Para Sancor ajuste_automatico = false siempre salvo que esté indicado explícitamente dentro del detalle del plan cotizado.
 - Si no figura explícitamente → ajuste_automatico = false
 - IMPORTANTE: el ajuste automático NO es una franquicia. Son conceptos distintos. No pongas franquicia_valor cuando encuentres ajuste automático.
@@ -308,6 +310,13 @@ RECORDÁ: Solo extraé lo que está en el PDF. No inventes, no completés, no ag
 // ─────────────────────────────────────────────
 // GENERAR MENSAJE WHATSAPP — armado en backend sin Gemini
 // ─────────────────────────────────────────────
+// FedPat: si la fila del PDF dice "NO APLICA", no hay ajuste automático aunque el modelo haya marcado true
+function tieneAjusteAutomatico(cob) {
+  if (!cob || !cob.ajuste_automatico) return false;
+  if (cob.compania === 'fedpat' && /no\s*aplica/i.test(cob.ajuste_automatico_texto || '')) return false;
+  return true;
+}
+
 async function generarMensaje(req, res, apiKey) {
   const { vehiculo, coberturas, nombreCliente, tipoPrecio } = req.body;
   // tipoPrecio: { norte: 'cuotas'|'contado', fedpat: 'cuotas'|'contado', sancor: 'mensual' }
@@ -429,7 +438,7 @@ async function generarMensaje(req, res, apiKey) {
         itemsCubreTR.push(`\uD83D\uDD27 Asistencia con gr\u00faa${kmLabel}`);
       }
       msg += `${E.check} ${itemsCubreTR.join(' + ')}\n`;
-      if (primera.ajuste_automatico) {
+      if (tieneAjusteAutomatico(primera)) {
         msg += `\uD83D\uDCC8 *Suma asegurada con ajuste autom\u00e1tico*\n`;
       }
       msg += '\n';
@@ -494,7 +503,7 @@ async function generarMensaje(req, res, apiKey) {
       }
       msg += `${itemsCubre.join(' + ')}\n`;
 
-      if (cob.ajuste_automatico && !esSoloTarjeta) {
+      if (tieneAjusteAutomatico(cob) && !esSoloTarjeta) {
         msg += `\uD83D\uDCC8 *Suma asegurada con ajuste autom\u00e1tico*\n`;
       }
 
