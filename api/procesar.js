@@ -26,6 +26,7 @@ const BASE = {
       'C1':  { cubre: ['Robo/Hurto e Incendio Total y Parcial','Responsabilidad Civil'], no_cubre: ['Daños por accidente','Destrucción Total','Granizo'], todo_riesgo: false },
       'B':   { cubre: ['Robo/Hurto e Incendio Total','Destrucción Total','Responsabilidad Civil'], no_cubre: ['Robo parcial','Granizo','Daños por accidente'], todo_riesgo: false },
       'B1':  { cubre: ['Robo/Hurto e Incendio Total','Responsabilidad Civil'], no_cubre: ['Robo parcial','Granizo','Daños por accidente'], todo_riesgo: false },
+      'B2':  { cubre: ['Pérdida Total por Incendio','Responsabilidad Civil'], no_cubre: ['Robo','Daños por accidente','Inundación','Cristales y Cerraduras'], todo_riesgo: false },
       'A4':  { cubre: ['Responsabilidad Civil límite máximo'], no_cubre: ['Robo','Incendio propio','Daños por accidente','Grúa'], todo_riesgo: false, solo_tarjeta_credito: true },
     }
   },
@@ -242,13 +243,13 @@ Cuando tipo_vehiculo = "moto", los planes válidos son los de planesMoto en la B
 
 ── GRÚA ──
 - El Norte: buscar "SOS XXXkm" en ADICIONALES → grua_km = "300km" (el número que figure)
-- FedPat: si dice "CON SERV. DE GRUA" → grua_km = "incluida"
+- FedPat: si dice "CON SERV. DE GRUA" → grua_km = "incluida" — EXCEPTO Plan B2, donde grua_km = "100km"
 - Sancor: si dice "Asistencia al Vehículo y Personas" → grua_km = "incluida" — EXCEPTO para Max 1 que siempre es grua_km = null
 - Si no menciona grúa → grua_km = null
 
 ── AJUSTE AUTOMÁTICO ──
 - El Norte: buscar "Ajuste automático: XX%" → ajuste_automatico = true
-- FedPat: buscar "AJUSTE AUTOMATICO SUMA ASEG." → ajuste_automatico = true
+- FedPat: buscar "AJUSTE AUTOMATICO SUMA ASEG." → ajuste_automatico = true solo si indica un ajuste real; si dice "NO APLICA" → ajuste_automatico = false
 - Sancor: la línea "Contempla Ajuste Automático Sumas Aseguradas" aparece como nota general del documento — NO la uses para ajuste_automatico. Para Sancor ajuste_automatico = false siempre salvo que esté indicado explícitamente dentro del detalle del plan cotizado.
 - Si no figura explícitamente → ajuste_automatico = false
 - IMPORTANTE: el ajuste automático NO es una franquicia. Son conceptos distintos. No pongas franquicia_valor cuando encuentres ajuste automático.
@@ -312,6 +313,8 @@ async function generarMensaje(req, res, apiKey) {
   // tipoPrecio: { norte: 'cuotas'|'contado', fedpat: 'cuotas'|'contado', sancor: 'mensual' }
   const modoNorte  = (tipoPrecio?.norte  || 'cuotas');
   const modoFedpat = (tipoPrecio?.fedpat || 'cuotas');
+  // adicionales: { fedpat: ['ap_familiares', ...] } — adicionales Asegura2 tildados en la pantalla (solo autos)
+  const adicionalesFedpat = Array.isArray(req.body.adicionales?.fedpat) ? req.body.adicionales.fedpat : [];
 
   const nombre = nombreCliente || 'cliente';
   const esMoto = vehiculo?.tipo_vehiculo === 'moto';
@@ -391,6 +394,7 @@ async function generarMensaje(req, res, apiKey) {
       'Robo/Hurto e Incendio Total y Parcial':      '🔒🔥',
       'Robo/Hurto e Incendio Total':                '🔒🔥',
       'Robo/Hurto e Incendio':                      '🔒🔥',
+      'Pérdida Total por Incendio':                 '🔥',
       'Destrucción Total por Accidente':            '💥',
       'Destrucción Total':                          '💥',
       'Responsabilidad Civil':                      '🛡️',
@@ -503,7 +507,10 @@ async function generarMensaje(req, res, apiKey) {
       }
 
       if (comp === 'fedpat' && (!esSoloTarjeta || esMoto)) {
-        msg += buildBeneficiosFedpat(cob.codigo, E, esMoto);
+        msg += buildBeneficiosFedpat(cob.codigo, E, esMoto, esMoto ? [] : adicionalesFedpat);
+      } else if (comp === 'fedpat' && esSoloTarjeta && !esMoto && lineasAdicionalesFedpat(adicionalesFedpat)) {
+        // Planes sin bloque de beneficios (A4): si tildó adicionales, se muestran solos
+        msg += `\uD83C\uDF81 *Adicionales incluidos:*\n` + lineasAdicionalesFedpat(adicionalesFedpat) + '\n';
       }
 
       if (comp === 'norte' && esMoto) {
@@ -675,12 +682,31 @@ function buildBeneficiosSancor(cob) {
   bloque += '\n';
   return bloque;
 }
-function buildBeneficiosFedpat(codigo, E, esMoto = false) {
+// Adicionales Asegura2 de FedPat: el PDF no los detalla, se tildan en la pantalla.
+// id → línea del mensaje. Mantener sincronizado con ADICIONALES_FEDPAT de index.html.
+const ADICIONALES_FEDPAT = {
+  ap_familiares: '\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67 Accidentes personales familiares transportados',
+};
+
+function lineasAdicionalesFedpat(ids) {
+  return (ids || [])
+    .filter(id => ADICIONALES_FEDPAT[id])
+    .map(id => ADICIONALES_FEDPAT[id] + '\n')
+    .join('');
+}
+
+function buildBeneficiosFedpat(codigo, E, esMoto = false, adicionales = []) {
   let bloque = `\uD83C\uDF81 *Beneficio Exclusivo FedPat:*\n`;
 
   if (esMoto) {
     bloque += `\uD83E\uDE7A Accidental Motociclistas: Invalidez $2.000.000 | Muerte Accidental $2.000.000\n`;
     bloque += `\uD83C\uDFE5 Salud para Motociclistas: Fractura de huesos $250.000 | Órtesis y ortopedia $1.600.000\n`;
+  } else if (codigo === 'B2') {
+    // B2 (RC + Pérdida Total por Incendio): solo beneficios expresados en el plan.
+    // Sin Interasegurados y sin mención a robo (el plan no cubre robo).
+    bloque += `\uD83E\uDE7A Accidentes personales conductor\n`;
+    bloque += `\uD83D\uDCCB Gestoría en caso de destrucción total\n`;
+    bloque += `\u2696\uFE0F Asesoramiento legal 24hs\n`;
   } else {
     const esCFull = ['CF', 'TD3'].includes(codigo);
     bloque += `\uD83D\uDEE1\uFE0F Interasegurados \uD83D\uDE97\uD83D\uDCA5\uD83D\uDE97\n`;
@@ -688,6 +714,8 @@ function buildBeneficiosFedpat(codigo, E, esMoto = false) {
     bloque += `\uD83D\uDCCB Gestoría en caso de robo o destrucción total\n`;
     bloque += `\u2696\uFE0F Asesoramiento legal 24hs\n`;
   }
+
+  if (!esMoto) bloque += lineasAdicionalesFedpat(adicionales);
 
   bloque += '\n';
   return bloque;
