@@ -402,6 +402,13 @@ let tipoPrecioPorCompania = {
   sancor: 'mensual'  // fijo, no cambia
 };
 
+// Adicionales Asegura2 de FedPat: el PDF no los detalla, se tildan acá (el precio ya los incluye).
+// Mantener sincronizado con ADICIONALES_FEDPAT de api/procesar.js
+const ADICIONALES_FEDPAT = [
+  { id: 'ap_familiares', label: 'AP Familiares Transportados' }
+];
+let adicionalesFedpat = new Set();
+
 // ── FILE HANDLING ──
 function onDrop(e) {
   e.preventDefault();
@@ -518,6 +525,7 @@ function mostrarCoberturas() {
 
   // Resetear precio por compañía
   tipoPrecioPorCompania = { norte: 'cuotas', fedpat: 'cuotas', sancor: 'mensual' };
+  adicionalesFedpat.clear();
 
   seleccionados.clear();
   renderPrecioSelectores(comps);
@@ -575,6 +583,32 @@ function renderPrecioSelectores(companias) {
     }
 
     wrap.appendChild(row);
+
+    // FedPat (solo autos): tildes de adicionales Asegura2
+    const esMotoVeh = cotizacion.vehiculo?.tipo_vehiculo === 'moto';
+    if (comp === 'fedpat' && !esMotoVeh && ADICIONALES_FEDPAT.length) {
+      const rowAd = document.createElement('div');
+      rowAd.className = 'precio-compania-row row-fedpat';
+      rowAd.id = 'adicionales-row-fedpat';
+
+      const labelAd = document.createElement('span');
+      labelAd.className = 'precio-comp-label';
+      labelAd.textContent = 'Adicionales Asegura2';
+      rowAd.appendChild(labelAd);
+
+      const btnsAd = document.createElement('div');
+      btnsAd.className = 'precio-btns';
+      ADICIONALES_FEDPAT.forEach(ad => {
+        const btnAd = document.createElement('button');
+        const activo = adicionalesFedpat.has(ad.id);
+        btnAd.className = 'precio-btn' + (activo ? ' sel' : '');
+        btnAd.textContent = (activo ? '✓ ' : '') + ad.label;
+        btnAd.onclick = () => toggleAdicionalFedpat(ad.id, ad.label, btnAd);
+        btnsAd.appendChild(btnAd);
+      });
+      rowAd.appendChild(btnsAd);
+      wrap.appendChild(rowAd);
+    }
   });
 }
 
@@ -589,6 +623,13 @@ function setPrecioCompania(comp, tipo) {
   }
   // Re-renderizar coberturas para actualizar precios mostrados
   if (cotizacion.coberturas.length) renderCoberturas();
+}
+
+function toggleAdicionalFedpat(id, label, btn) {
+  if (adicionalesFedpat.has(id)) adicionalesFedpat.delete(id); else adicionalesFedpat.add(id);
+  const activo = adicionalesFedpat.has(id);
+  btn.classList.toggle('sel', activo);
+  btn.textContent = (activo ? '✓ ' : '') + label;
 }
 
 // ── GET PRECIO de una cobertura según el selector de su compañía ──
@@ -679,7 +720,8 @@ async function generarMensaje() {
         coberturas: sels,
         esComparativa: sels.length > 1,
         hayMultiCompania: hayMulti,
-        tipoPrecio: tipoPrecioPorCompania
+        tipoPrecio: tipoPrecioPorCompania,
+        adicionales: { fedpat: [...adicionalesFedpat] }
       })
     });
 
@@ -965,6 +1007,7 @@ function hideStatusComp() {
 function nuevaCotizacion() {
   archivos = []; cotizacion = { vehiculo: null, coberturas: [] }; seleccionados.clear(); comparativaSeleccionados.clear();
   tipoPrecioPorCompania = { norte: 'cuotas', fedpat: 'cuotas', sancor: 'mensual' };
+  adicionalesFedpat.clear();
   document.getElementById('dropzone').style.display = '';
   document.getElementById('addMoreBtn').style.display = 'none';
   document.getElementById('precioCompaniaWrap').innerHTML = '';
