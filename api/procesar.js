@@ -317,6 +317,13 @@ function tieneAjusteAutomatico(cob) {
   return true;
 }
 
+// FedPat B2: la asistencia mecánica es siempre de cercanía hasta 100 km (circular 447),
+// aunque el modelo haya devuelto "incluida". Si el PDF no trae grúa (null), no se agrega.
+function kmGrua(cob) {
+  if (cob.compania === 'fedpat' && cob.codigo === 'B2' && cob.grua_km) return '100km';
+  return cob.grua_km;
+}
+
 async function generarMensaje(req, res, apiKey) {
   const { vehiculo, coberturas, nombreCliente, tipoPrecio } = req.body;
   // tipoPrecio: { norte: 'cuotas'|'contado', fedpat: 'cuotas'|'contado', sancor: 'mensual' }
@@ -434,7 +441,7 @@ async function generarMensaje(req, res, apiKey) {
         return emoji ? `${emoji} ${item}` : item;
       });
       if (primera.grua_km) {
-        const kmLabel = primera.grua_km === 'incluida' ? '' : ` ${primera.grua_km}`;
+        const kmLabel = kmGrua(primera) === 'incluida' ? '' : ` ${kmGrua(primera)}`;
         itemsCubreTR.push(`\uD83D\uDD27 Asistencia con gr\u00faa${kmLabel}`);
       }
       msg += `${E.check} ${itemsCubreTR.join(' + ')}\n`;
@@ -498,7 +505,7 @@ async function generarMensaje(req, res, apiKey) {
         return emoji ? `${emoji} ${item}` : item;
       });
       if (cob.grua_km) {
-        const kmLabel = cob.grua_km === 'incluida' ? '' : ` ${cob.grua_km}`;
+        const kmLabel = kmGrua(cob) === 'incluida' ? '' : ` ${kmGrua(cob)}`;
         itemsCubre.push(`\uD83D\uDD27 Asistencia con gr\u00faa${kmLabel}`);
       }
       msg += `${itemsCubre.join(' + ')}\n`;
